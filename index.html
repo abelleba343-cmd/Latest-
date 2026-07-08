@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#14171C" />
+<meta name="description" content="Chain LLM inference calls together using the OpenRouter API, with full local storage of chains and run history on your device." />
+<title>Patchbay</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<style>
+  :root{
+    --bg:#14171C; --surface:#1D2129; --rail:#2A3038; --text:#E8E6DF;
+    --muted:#8A909C; --dim:#565D6B; --accent:#7FB8A4; --warn:#E8B84B; --err:#C4644A;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;}
+  .mono{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;}
+  ::placeholder{color:var(--dim);}
+  button{font-family:inherit;cursor:pointer;}
+  input,textarea,select{font-family:inherit;background:var(--bg);border:1px solid var(--rail);
+    border-radius:7px;color:var(--text);font-size:13px;padding:9px 11px;width:100%;}
+  button:focus-visible, input:focus-visible, textarea:focus-visible{
+    outline:2px solid var(--accent); outline-offset:2px;
+  }
+  header{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--rail);
+    padding:16px 18px;display:flex;align-items:center;justify-content:space-between;
+    gap:10px;flex-wrap:wrap;background:#14171Cee;backdrop-filter:blur(6px);}
+  .brand{display:flex;align-items:center;gap:10px;}
+  .brand-title{font-size:18px;font-weight:700;letter-spacing:-0.01em;}
+  .brand-sub{font-size:11.5px;color:var(--muted);}
+  main{max-width:760px;margin:0 auto;padding:26px 16px 90px;}
+  .btn{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;
+    padding:8px 14px;border-radius:7px;border:1px solid transparent;}
+  .btn-primary{background:var(--accent);color:#0F1613;}
+  .btn-danger{background:var(--err);color:#1A0F0C;}
+  .btn-ghost{background:transparent;color:#C9CDBF;border:1px solid var(--rail);}
+  .btn-dashed{background:transparent;color:var(--muted);border:1px dashed #3A414C;
+    width:100%;justify-content:center;}
+  .icon-btn{background:none;border:none;color:var(--muted);padding:3px;display:inline-flex;}
+  .chain-title{background:transparent;border:none;border-bottom:1px solid var(--rail);
+    font-size:22px;font-weight:700;padding:4px 0;width:100%;letter-spacing:-0.01em;}
+  textarea{resize:vertical;}
+  .rail-wrap{position:relative;padding-left:4px;}
+  .node-row{position:relative;padding-left:20px;}
+  .dot{position:absolute;left:0;top:22px;width:9px;height:9px;border-radius:50%;background:var(--rail);}
+  .dot.running{background:var(--warn);box-shadow:0 0 8px 2px rgba(232,184,75,.6);}
+  .dot.done{background:var(--accent);}
+  .dot.error{background:var(--err);}
+  .vline{position:absolute;left:3.5px;top:31px;width:1px;bottom:-22px;background:var(--rail);}
+  .card{background:var(--surface);border:1px solid var(--rail);border-radius:10px;
+    padding:16px;margin-bottom:22px;}
+  .card:focus-within{border-color:var(--accent);}
+  .card-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+  .node-name{background:transparent;border:none;color:var(--text);font-size:13px;
+    font-weight:600;width:140px;padding:0;}
+  .stage-label{font-size:11px;color:var(--dim);}
+  .head-actions{margin-left:auto;display:flex;gap:2px;}
+  .row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
+  .row input[type=text],.row input.model{flex:2 1 220px;}
+  .row input.num{width:78px;}
+  .output{margin-top:10px;background:var(--bg);border:1px solid #233029;border-radius:8px;
+    padding:12px;font-size:12.5px;line-height:1.55;color:#C9CDBF;white-space:pre-wrap;
+    max-height:260px;overflow-y:auto;}
+  .output.error{border-color:#4A2A26;color:#E39284;}
+  .spin{animation:spin 1s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  @media (prefers-reduced-motion: reduce){.spin{animation:none;}}
+  .modal-backdrop{position:fixed;inset:0;background:rgba(10,12,15,.6);display:flex;
+    align-items:center;justify-content:center;z-index:50;padding:16px;}
+  .modal{background:var(--surface);border:1px solid var(--rail);border-radius:12px;
+    padding:20px;width:100%;max-width:460px;max-height:82vh;overflow-y:auto;}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;}
+  .modal-head h2{font-size:15px;font-weight:700;margin:0;}
+  .lib-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--rail);}
+  .lib-row button.name{background:none;border:none;color:var(--text);cursor:pointer;
+    text-align:left;flex:1;font-size:13.5px;padding:4px 0;}
+  .foot-note{font-size:11.5px;color:var(--dim);margin-top:30px;line-height:1.6;}
+  [hidden]{display:none !important;}
+  .run-row{border:1px solid var(--rail);border-radius:8px;padding:10px 12px;margin-bottom:10px;}
+  .run-row-head{display:flex;align-items:center;gap:8px;cursor:pointer;}
+  .run-badge{font-size:10.5px;padding:2px 7px;border-radius:20px;font-weight:700;}
+  .run-badge.ok{background:#1c2b25;color:var(--accent);}
+  .run-badge.fail{background:#2b1c1a;color:var(--err);}
+  .run-stage{margin-top:8px;padding-top:8px;border-top:1px solid var(--rail);}
+  .run-stage-name{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px;}
+  .storage-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--rail);}
+  .storage-meta{font-size:11.5px;color:var(--dim);margin-top:8px;}
+  .tabs{display:flex;gap:6px;margin-bottom:14px;}
+  .tab{flex:1;text-align:center;padding:7px;border-radius:7px;border:1px solid var(--rail);
+    background:transparent;color:var(--muted);font-size:12.5px;font-weight:600;}
+  .tab.active{background:var(--rail);color:var(--text);}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7FB8A4" stroke-width="2">
+      <circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 010 8.49M7.76 7.76a6 6 0 000 8.49M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14"/>
+    </svg>
+    <div>
+      <div class="brand-title">Patchbay</div>
+      <div class="brand-sub mono">chained inference &middot; OpenRouter</div>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button class="btn btn-ghost" id="openLibrary">library</button>
+    <button class="btn btn-ghost" id="openSettings">set key</button>
+  </div>
+</header>
+
+<main>
+  <div style="margin-bottom:22px;">
+    <input class="chain-title" id="chainName" placeholder="name this chain" />
+    <textarea id="chainSeed" rows="2" placeholder="seed input — available to every stage as {{input}}" style="margin-top:10px;"></textarea>
+    <button class="btn btn-ghost" id="seedHistoryBtn" style="margin-top:6px;font-size:11.5px;padding:5px 9px;">📜 insert from history</button>
+  </div>
+
+  <div style="display:flex;gap:8px;margin-bottom:26px;flex-wrap:wrap;">
+    <button class="btn btn-primary" id="runChainBtn">▶ run chain</button>
+    <button class="btn btn-ghost" id="saveChainBtn">save</button>
+    <button class="btn btn-ghost" id="newChainBtn">+ new chain</button>
+  </div>
+
+  <div class="rail-wrap" id="nodeList"></div>
+
+  <p class="foot-note">
+    Add as many stages as you like — there's no cap. Each stage can reference
+    <span class="mono">{{input}}</span> (the seed above), <span class="mono">{{prev}}</span>
+    (the previous stage's output), or <span class="mono">{{node:name}}</span> to pull in any
+    earlier stage by its name. Use <span class="mono">📜 insert from history</span> — or
+    <span class="mono">{{history:chain:stage}}</span>, <span class="mono">{{history:latest}}</span>,
+    <span class="mono">{{history:latest:stage}}</span> — to pull in outputs from
+    <em>past</em> runs, even from a different chain. Everything — chains, run history, your
+    key — is stored in this device's local database. The only network call this app ever
+    makes is to OpenRouter.
+  </p>
+</main>
+
+<div class="modal-backdrop" id="settingsModal" hidden>
+  <div class="modal">
+    <div class="modal-head"><h2>OpenRouter API key</h2><button class="icon-btn" id="closeSettings">✕</button></div>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
+      Get a key at openrouter.ai/keys. It's stored only in this device's local database
+      and sent directly to OpenRouter — never through any other server.
+    </p>
+    <input type="password" id="apiKeyInput" placeholder="sk-or-v1-..." style="margin-bottom:12px;" />
+    <button class="btn btn-primary" id="saveApiKeyBtn">save key</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="libraryModal" hidden>
+  <div class="modal">
+    <div class="modal-head"><h2>Library</h2><button class="icon-btn" id="closeLibrary">✕</button></div>
+    <div class="tabs">
+      <button class="tab active" id="tabChains" data-tab="chains">saved chains</button>
+      <button class="tab" id="tabHistory" data-tab="history">run history</button>
+    </div>
+    <div id="chainsPane"></div>
+    <div id="historyPane" hidden></div>
+    <div class="storage-actions">
+      <button class="btn btn-ghost" id="exportBtn">export all data</button>
+      <button class="btn btn-ghost" id="importBtn">import data</button>
+      <button class="btn btn-danger" id="clearAllBtn">clear all local data</button>
+      <input type="file" id="importFile" accept="application/json" hidden />
+    </div>
+    <div class="storage-meta" id="storageMeta"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="historyPickerModal" hidden>
+  <div class="modal">
+    <div class="modal-head"><h2>Insert from history</h2><button class="icon-btn" id="closeHistoryPicker">✕</button></div>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+      Tap a past stage to drop in a live reference — it re-resolves to that stage's most
+      recent logged output whenever you run this chain, so it always stays fresh.
+    </p>
+    <div id="historyPickerList"></div>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   STORAGE LAYER — IndexedDB (full local database, no size cap like
+   localStorage). Three object stores:
+     kv     -> { key, value }               settings + in-progress draft
+     chains -> { id, name, updatedAt, ... } saved chains
+     runs   -> { id, startedAt, ... }        full run history log
+   The ONLY network request anywhere in this app goes to openrouter.ai.
+   ========================================================================= */
+
+const DB_NAME = "patchbay-db";
+const DB_VERSION = 1;
+let dbPromise = null;
+
+function openDatabase(){
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv", { keyPath: "key" });
+      if (!db.objectStoreNames.contains("chains")) {
+        const s = db.createObjectStore("chains", { keyPath: "id" });
+        s.createIndex("updatedAt", "updatedAt");
+      }
+      if (!db.objectStoreNames.contains("runs")) {
+        const s = db.createObjectStore("runs", { keyPath: "id" });
+        s.createIndex("startedAt", "startedAt");
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+function tx(storeName, mode){
+  return openDatabase().then(db => db.transaction(storeName, mode).objectStore(storeName));
+}
+function reqToPromise(req){
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+const db_api = {
+  async kvGet(key){ const s = await tx("kv", "readonly"); const r = await reqToPromise(s.get(key)); return r ? r.value : null; },
+  async kvSet(key, value){ const s = await tx("kv", "readwrite"); return reqToPromise(s.put({ key, value })); },
+
+  async chainPut(chain){ const s = await tx("chains", "readwrite"); return reqToPromise(s.put(chain)); },
+  async chainGet(id){ const s = await tx("chains", "readonly"); return reqToPromise(s.get(id)); },
+  async chainDelete(id){ const s = await tx("chains", "readwrite"); return reqToPromise(s.delete(id)); },
+  async chainGetAll(){ const s = await tx("chains", "readonly"); const all = await reqToPromise(s.getAll()); return all.sort((a,b)=>b.updatedAt - a.updatedAt); },
+
+  async runPut(run){ const s = await tx("runs", "readwrite"); return reqToPromise(s.put(run)); },
+  async runDelete(id){ const s = await tx("runs", "readwrite"); return reqToPromise(s.delete(id)); },
+  async runGetAll(){ const s = await tx("runs", "readonly"); const all = await reqToPromise(s.getAll()); return all.sort((a,b)=>b.startedAt - a.startedAt); },
+  async runClear(){ const s = await tx("runs", "readwrite"); return reqToPromise(s.clear()); },
+
+  async exportAll(){
+    const [settings, chains, runs] = await Promise.all([
+      db_api.kvGet("settings"), db_api.chainGetAll(), db_api.runGetAll()
+    ]);
+    return { exportedAt: Date.now(), settings, chains, runs };
+  },
+  async importAll(data){
+    if (data.settings) await db_api.kvSet("settings", data.settings);
+    if (Array.isArray(data.chains)) for (const c of data.chains) await db_api.chainPut(c);
+    if (Array.isArray(data.runs)) for (const r of data.runs) await db_api.runPut(r);
+  },
+  async clearEverything(){
+    const db = await openDatabase();
+    await Promise.all(["kv","chains","runs"].map(name =>
+      reqToPromise(db.transaction(name, "readwrite").objectStore(name).clear())
+    ));
+  }
+};
+
+// One-time migration from the previous localStorage-only version, if present.
+async function migrateFromLocalStorage(){
+  const already = await db_api.kvGet("migrated_v1");
+  if (already) return;
+  try{
+    const raw = (k) => { const v = localStorage.getItem("patchbay:"+k); return v ? JSON.parse(v) : null; };
+    const settings = raw("settings");
+    if (settings) await db_api.kvSet("settings", settings);
+    const idx = raw("chain-index") || [];
+    for (const entry of idx){
+      const c = raw("chain:"+entry.id);
+      if (c) await db_api.chainPut(c);
+    }
+    const draft = raw("draft");
+    if (draft) await db_api.kvSet("draft", draft);
+  }catch(e){ console.warn("migration skipped", e); }
+  await db_api.kvSet("migrated_v1", true);
+}
+
+/* ========================================================================= */
+
+const COMMON_MODELS = [
+  "anthropic/claude-sonnet-4.5","anthropic/claude-opus-4.1","anthropic/claude-haiku-4.5",
+  "openai/gpt-5","openai/gpt-4o","openai/o3","google/gemini-2.5-pro","google/gemini-2.5-flash",
+  "meta-llama/llama-3.3-70b-instruct","deepseek/deepseek-r1","mistralai/mistral-large","qwen/qwen-2.5-72b-instruct"
+];
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now()+"-"+Math.random().toString(16).slice(2));
+
+function newNode(n){
+  return { id: uid(), name: "stage "+n, model: "anthropic/claude-sonnet-4.5",
+    system: "", prompt: n===1 ? "{{input}}" : "{{prev}}", temperature: 0.7, maxTokens: 1024, collapsed: false };
+}
+function emptyChain(){ return { id: uid(), name: "untitled chain", seed: "", nodes: [newNode(1)] }; }
+
+let apiKey = "";
+let savedChains = [];
+let runHistory = [];
+let chain = emptyChain();
+let results = {}; // nodeId -> {status, output, error}
+let running = false;
+let stopFlag = false;
+
+async function persistDraft(){ await db_api.kvSet("draft", chain); }
+
+// ---------- interpolation ----------
+// {{input}}              seed text
+// {{prev}}                previous stage's output (this run)
+// {{node:name}}           an earlier stage's output (this run)
+// {{history:latest}}      last output of the most recent past run, any chain
+// {{history:latest:stage}} most recent past output of a stage with this name, any chain
+// {{history:chain}}       most recent past run of a chain with this name, its last output
+// {{history:chain:stage}} that chain's most recent past run, a specific stage's output
+function interpolate(template, ctx){
+  return (template||"").replace(/\{\{\s*([^}]+?)\s*\}\}/g, (m, rawKey) => {
+    const key = rawKey.trim();
+    if (key === "input") return ctx.seed ?? "";
+    if (key === "prev") return ctx.prev ?? "";
+
+    const nodeMatch = key.match(/^node:(.+)$/i);
+    if (nodeMatch){
+      const wanted = nodeMatch[1].trim().toLowerCase();
+      const hit = ctx.byName[wanted];
+      return hit !== undefined ? hit : m;
+    }
+
+    const h = ctx.history || {};
+    const hLatestStage = key.match(/^history:latest:(.+)$/i);
+    if (hLatestStage){
+      const stageLower = hLatestStage[1].trim().toLowerCase();
+      const hit = h.byStageAny && h.byStageAny[stageLower];
+      return hit !== undefined ? hit : m;
+    }
+    if (/^history:latest$/i.test(key)) return h.latest || m;
+    const hChainStage = key.match(/^history:([^:]+):(.+)$/i);
+    if (hChainStage){
+      const chainLower = hChainStage[1].trim().toLowerCase();
+      const stageLower = hChainStage[2].trim().toLowerCase();
+      const chainMap = h.byChainStage && h.byChainStage[chainLower];
+      const hit = chainMap && chainMap[stageLower];
+      return hit !== undefined ? hit : m;
+    }
+    const hChainOnly = key.match(/^history:(.+)$/i);
+    if (hChainOnly){
+      const chainLower = hChainOnly[1].trim().toLowerCase();
+      const hit = h.chainLatest && h.chainLatest[chainLower];
+      return hit !== undefined ? hit : m;
+    }
+    return m;
+  });
+}
+
+// Builds quick lookup tables over the run-history log for {{history:...}} refs.
+// runHistory is expected newest-first (as returned by db_api.runGetAll()).
+function buildHistoryContext(history){
+  const byChainStage = {};
+  const byStageAny = {};
+  const chainLatest = {};
+  let latest = "";
+  (history || []).forEach(run => {
+    const chainLower = (run.chainName || "").trim().toLowerCase();
+    if (!byChainStage[chainLower]) byChainStage[chainLower] = {};
+    let lastOutputInRun = null;
+    (run.stages || []).forEach(s => {
+      if (s.output == null) return;
+      const stageLower = (s.name || "").trim().toLowerCase();
+      if (byChainStage[chainLower][stageLower] === undefined) byChainStage[chainLower][stageLower] = s.output;
+      if (byStageAny[stageLower] === undefined) byStageAny[stageLower] = s.output;
+      lastOutputInRun = s.output;
+    });
+    if (lastOutputInRun !== null){
+      if (chainLatest[chainLower] === undefined) chainLatest[chainLower] = lastOutputInRun;
+      if (!latest) latest = lastOutputInRun;
+    }
+  });
+  return { byChainStage, byStageAny, chainLatest, latest };
+}
+
+function escapeHtml(str){
+  return (str || "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+// ---------- OpenRouter (the only network call in this app) ----------
+async function callOpenRouter({ model, system, user, temperature, maxTokens }){
+  const messages = [];
+  if (system && system.trim()) messages.push({ role: "system", content: system });
+  messages.push({ role: "user", content: user });
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + apiKey,
+      "HTTP-Referer": location.origin || "https://patchbay.app",
+      "X-Title": "Patchbay"
+    },
+    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens })
+  });
+  const data = await res.json().catch(()=>null);
+  if (!res.ok){ throw new Error((data && data.error && data.error.message) || ("Request failed ("+res.status+")")); }
+  const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (content === undefined) throw new Error("No content in response");
+  return content;
+}
+
+// ---------- render ----------
+const nodeListEl = document.getElementById("nodeList");
+const chainNameEl = document.getElementById("chainName");
+const chainSeedEl = document.getElementById("chainSeed");
+
+function el(tag, props={}, children=[]){
+  const e = document.createElement(tag);
+  Object.entries(props).forEach(([k,v])=>{
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === "html") e.innerHTML = v;
+    else e.setAttribute(k, v);
+  });
+  children.forEach(c => e.appendChild(c));
+  return e;
+}
+
+function statusIcon(status){
+  const span = el("span");
+  span.style.display = "inline-flex";
+  if (status === "running"){
+    span.innerHTML = '<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#E8B84B" stroke-width="2"><path d="M21 12a9 9 0 11-9-9"/></svg>';
+  } else if (status === "done"){
+    span.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#7FB8A4" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>';
+  } else if (status === "error"){
+    span.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#C4644A" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>';
+  } else {
+    span.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4A5160" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg>';
+  }
+  return span;
+}
+
+function render(){
+  chainNameEl.value = chain.name;
+  chainSeedEl.value = chain.seed;
+  nodeListEl.innerHTML = "";
+
+  chain.nodes.forEach((node, i) => {
+    const res = results[node.id] || { status: "idle" };
+    const row = el("div", { class: "node-row" });
+
+    const dot = el("div", { class: "dot " + (res.status !== "idle" ? res.status : "") });
+    row.appendChild(dot);
+    if (i < chain.nodes.length - 1) row.appendChild(el("div", { class: "vline" }));
+
+    const card = el("div", { class: "card" });
+
+    const head = el("div", { class: "card-head" });
+    head.appendChild(statusIcon(res.status));
+    const nameInput = el("input", { class: "node-name mono", value: node.name });
+    nameInput.addEventListener("change", e => { node.name = e.target.value; persistDraft(); });
+    head.appendChild(nameInput);
+    head.appendChild(el("span", { class: "stage-label mono", text: `stage ${i+1}/${chain.nodes.length}` }));
+
+    const actions = el("div", { class: "head-actions" });
+    const upBtn = el("button", { class: "icon-btn", title: "Move up", onclick: () => { moveNode(node.id, -1); } });
+    upBtn.innerHTML = "↑"; if (i===0) upBtn.disabled = true;
+    const downBtn = el("button", { class: "icon-btn", title: "Move down", onclick: () => { moveNode(node.id, 1); } });
+    downBtn.innerHTML = "↓"; if (i===chain.nodes.length-1) downBtn.disabled = true;
+    const collapseBtn = el("button", { class: "icon-btn", title: "Collapse", onclick: () => { node.collapsed = !node.collapsed; persistDraft(); render(); } });
+    collapseBtn.innerHTML = node.collapsed ? "▾" : "▴";
+    const delBtn = el("button", { class: "icon-btn", title: "Delete stage", onclick: () => { removeNode(node.id); } });
+    delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#C4644A" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>';
+    actions.append(upBtn, downBtn, collapseBtn, delBtn);
+    head.appendChild(actions);
+    card.appendChild(head);
+
+    if (!node.collapsed){
+      const row1 = el("div", { class: "row" });
+      const modelInput = el("input", { class: "model mono", value: node.model, placeholder: "openrouter model id", list: "model-options" });
+      modelInput.addEventListener("change", e => { node.model = e.target.value; persistDraft(); });
+      const tempInput = el("input", { class: "num", type: "number", step: "0.1", min: "0", max: "2", value: node.temperature, title: "temperature" });
+      tempInput.addEventListener("change", e => { node.temperature = parseFloat(e.target.value); persistDraft(); });
+      const maxTokInput = el("input", { class: "num", type: "number", step: "1", min: "1", value: node.maxTokens, title: "max tokens" });
+      maxTokInput.addEventListener("change", e => { node.maxTokens = parseInt(e.target.value||"0",10); persistDraft(); });
+      row1.append(modelInput, tempInput, maxTokInput);
+      card.appendChild(row1);
+
+      const sysArea = el("textarea", { rows: "2", placeholder: "system prompt (optional)", style: "margin-bottom:8px;" });
+      sysArea.value = node.system;
+      sysArea.addEventListener("change", e => { node.system = e.target.value; persistDraft(); });
+      card.appendChild(sysArea);
+
+      const promptArea = el("textarea", { rows: "3", placeholder: "prompt — use {{input}}, {{prev}}, {{node:name}}" });
+      promptArea.value = node.prompt;
+      promptArea.addEventListener("change", e => { node.prompt = e.target.value; persistDraft(); });
+      card.appendChild(promptArea);
+
+      const runRow = el("div", { style: "margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;" });
+      const runBtn = el("button", { class: "btn btn-ghost", style: "padding:5px 10px;font-size:12px;", text: "▶ run this stage", onclick: () => runSingle(node.id) });
+      const histBtn = el("button", { class: "btn btn-ghost", style: "padding:5px 10px;font-size:12px;", text: "📜 insert from history", onclick: () => openHistoryPicker({ type: "node", nodeId: node.id }) });
+      runRow.append(runBtn, histBtn);
+      card.appendChild(runRow);
+
+      if (res.output || res.error){
+        const out = el("div", { class: "output mono" + (res.error ? " error" : ""), text: res.error || res.output });
+        card.appendChild(out);
+      }
+    }
+
+    row.appendChild(card);
+    nodeListEl.appendChild(row);
+  });
+
+  const addWrap = el("div", { style: "padding-left:20px;" });
+  const addBtn = el("button", { class: "btn btn-dashed", text: "+ add stage", onclick: addNode });
+  addWrap.appendChild(addBtn);
+  nodeListEl.appendChild(addWrap);
+}
+
+// ---------- actions ----------
+function addNode(){ chain.nodes.push(newNode(chain.nodes.length+1)); persistDraft(); render(); }
+function removeNode(id){ chain.nodes = chain.nodes.filter(n => n.id !== id); delete results[id]; persistDraft(); render(); }
+function moveNode(id, dir){
+  const idx = chain.nodes.findIndex(n => n.id === id);
+  const swap = idx + dir;
+  if (swap < 0 || swap >= chain.nodes.length) return;
+  [chain.nodes[idx], chain.nodes[swap]] = [chain.nodes[swap], chain.nodes[idx]];
+  persistDraft(); render();
+}
+
+async function runSingle(nodeId){
+  if (!apiKey){ openSettings(); return; }
+  const idx = chain.nodes.findIndex(n => n.id === nodeId);
+  const node = chain.nodes[idx];
+  const byName = {};
+  chain.nodes.forEach(n => { const r = results[n.id]; if (r && r.output !== undefined) byName[n.name.trim().toLowerCase()] = r.output; });
+  const prev = idx > 0 ? ((results[chain.nodes[idx-1].id]||{}).output || "") : "";
+  runHistory = await db_api.runGetAll();
+  const historyCtx = buildHistoryContext(runHistory);
+
+  results[node.id] = { status: "running" }; render();
+  try{
+    const userPrompt = interpolate(node.prompt, { seed: chain.seed, prev, byName, history: historyCtx });
+    const systemPrompt = interpolate(node.system, { seed: chain.seed, prev, byName, history: historyCtx });
+    const output = await callOpenRouter({ model: node.model, system: systemPrompt, user: userPrompt, temperature: node.temperature, maxTokens: node.maxTokens });
+    results[node.id] = { status: "done", output };
+  }catch(e){
+    results[node.id] = { status: "error", error: e.message || String(e) };
+  }
+  render();
+}
+
+async function runChain(){
+  if (!apiKey){ openSettings(); return; }
+  running = true; stopFlag = false;
+  const runBtn = document.getElementById("runChainBtn");
+  runBtn.textContent = "■ stop";
+  runBtn.onclick = stopChain;
+
+  const byName = {};
+  let prev = "";
+  chain.nodes.forEach(n => { results[n.id] = { status: "idle" }; });
+  render();
+
+  runHistory = await db_api.runGetAll();
+  const historyCtx = buildHistoryContext(runHistory);
+
+  const runRecord = {
+    id: uid(),
+    chainId: chain.id,
+    chainName: chain.name || "untitled chain",
+    seed: chain.seed,
+    startedAt: Date.now(),
+    finishedAt: null,
+    ok: true,
+    stages: []
+  };
+
+  for (let i=0; i<chain.nodes.length; i++){
+    if (stopFlag) break;
+    const node = chain.nodes[i];
+    results[node.id] = { status: "running" }; render();
+    const userPrompt = interpolate(node.prompt, { seed: chain.seed, prev, byName, history: historyCtx });
+    const systemPrompt = interpolate(node.system, { seed: chain.seed, prev, byName, history: historyCtx });
+    try{
+      const output = await callOpenRouter({ model: node.model, system: systemPrompt, user: userPrompt, temperature: node.temperature, maxTokens: node.maxTokens });
+      results[node.id] = { status: "done", output };
+      runRecord.stages.push({ name: node.name, model: node.model, prompt: userPrompt, output, error: null });
+      byName[node.name.trim().toLowerCase()] = output;
+      prev = output;
+    }catch(e){
+      const msg = e.message || String(e);
+      results[node.id] = { status: "error", error: msg };
+      runRecord.stages.push({ name: node.name, model: node.model, prompt: userPrompt, output: null, error: msg });
+      runRecord.ok = false;
+      break;
+    }
+    render();
+  }
+  runRecord.finishedAt = Date.now();
+  await db_api.runPut(runRecord);
+  runHistory = await db_api.runGetAll();
+
+  running = false;
+  runBtn.textContent = "▶ run chain";
+  runBtn.onclick = runChain;
+}
+function stopChain(){ stopFlag = true; }
+
+async function saveChain(){
+  chain.name = chainNameEl.value || "untitled chain";
+  chain.updatedAt = Date.now();
+  await db_api.chainPut(chain);
+  savedChains = await db_api.chainGetAll();
+  await persistDraft();
+}
+async function loadChain(id){
+  const loaded = await db_api.chainGet(id);
+  if (!loaded) return;
+  chain = loaded; results = {}; await persistDraft(); render(); closeLibrary();
+}
+async function deleteChain(id){
+  await db_api.chainDelete(id);
+  savedChains = await db_api.chainGetAll();
+  renderChainsPane();
+}
+function startNewChain(){ chain = emptyChain(); results = {}; persistDraft(); render(); closeLibrary(); }
+
+// ---------- modals ----------
+const settingsModal = document.getElementById("settingsModal");
+const libraryModal = document.getElementById("libraryModal");
+function openSettings(){ document.getElementById("apiKeyInput").value = apiKey; settingsModal.hidden = false; }
+function closeSettings(){ settingsModal.hidden = true; }
+async function openLibrary(){
+  savedChains = await db_api.chainGetAll();
+  runHistory = await db_api.runGetAll();
+  renderChainsPane(); renderHistoryPane(); await renderStorageMeta();
+  libraryModal.hidden = false;
+}
+function closeLibrary(){ libraryModal.hidden = true; }
+
+function renderChainsPane(){
+  const listEl = document.getElementById("chainsPane");
+  listEl.innerHTML = "";
+  if (savedChains.length === 0){
+    listEl.appendChild(el("p", { style: "font-size:12.5px;color:var(--muted);", text: "Nothing saved yet — build a chain and hit save." }));
+    return;
+  }
+  savedChains.forEach(c => {
+    const row = el("div", { class: "lib-row" });
+    const nameBtn = el("button", { class: "name", text: `${c.name}  ·  ${c.nodes.length} stage${c.nodes.length===1?"":"s"}`, onclick: () => loadChain(c.id) });
+    const delBtn = el("button", { class: "icon-btn" });
+    delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#C4644A" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>';
+    delBtn.addEventListener("click", () => deleteChain(c.id));
+    row.append(nameBtn, delBtn);
+    listEl.appendChild(row);
+  });
+}
+
+function renderHistoryPane(){
+  const listEl = document.getElementById("historyPane");
+  listEl.innerHTML = "";
+  if (runHistory.length === 0){
+    listEl.appendChild(el("p", { style: "font-size:12.5px;color:var(--muted);", text: "No runs logged yet — run a chain and it'll show up here." }));
+    return;
+  }
+  runHistory.forEach(run => {
+    const wrap = el("div", { class: "run-row" });
+    const head = el("div", { class: "run-row-head" });
+    const date = new Date(run.startedAt).toLocaleString();
+    head.appendChild(el("span", { class: "run-badge " + (run.ok ? "ok" : "fail"), text: run.ok ? "ok" : "failed" }));
+    head.appendChild(el("span", { style: "font-size:13px;font-weight:600;flex:1;", text: run.chainName }));
+    head.appendChild(el("span", { class: "mono", style: "font-size:11px;color:var(--dim);", text: date }));
+    const delBtn = el("button", { class: "icon-btn" });
+    delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#C4644A" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>';
+    delBtn.addEventListener("click", async (ev) => { ev.stopPropagation(); await db_api.runDelete(run.id); runHistory = await db_api.runGetAll(); renderHistoryPane(); });
+    head.appendChild(delBtn);
+
+    const body = el("div", { hidden: "" });
+    run.stages.forEach(s => {
+      const stageEl = el("div", { class: "run-stage" });
+      stageEl.appendChild(el("div", { class: "run-stage-name mono", text: `${s.name}  (${s.model})` }));
+      stageEl.appendChild(el("div", { class: "output mono" + (s.error ? " error" : ""), text: s.error || s.output || "" }));
+      body.appendChild(stageEl);
+    });
+
+    head.addEventListener("click", () => { body.hidden = !body.hidden; });
+    wrap.append(head, body);
+    listEl.appendChild(wrap);
+  });
+}
+
+async function renderStorageMeta(){
+  const metaEl = document.getElementById("storageMeta");
+  let sizeStr = "";
+  if (navigator.storage && navigator.storage.estimate){
+    try{
+      const est = await navigator.storage.estimate();
+      const mb = (est.usage / (1024*1024)).toFixed(2);
+      sizeStr = ` · using ~${mb} MB on this device`;
+    }catch{}
+  }
+  metaEl.textContent = `${savedChains.length} saved chain${savedChains.length===1?"":"s"} · ${runHistory.length} logged run${runHistory.length===1?"":"s"}${sizeStr}`;
+}
+
+document.getElementById("tabChains").addEventListener("click", () => switchTab("chains"));
+document.getElementById("tabHistory").addEventListener("click", () => switchTab("history"));
+function switchTab(name){
+  document.getElementById("tabChains").classList.toggle("active", name==="chains");
+  document.getElementById("tabHistory").classList.toggle("active", name==="history");
+  document.getElementById("chainsPane").hidden = name !== "chains";
+  document.getElementById("historyPane").hidden = name !== "history";
+}
+
+// ---------- history picker (insert past OpenRouter outputs into a field) ----------
+let historyInsertTarget = null; // {type:'seed'} | {type:'node', nodeId}
+const historyPickerModal = document.getElementById("historyPickerModal");
+
+function openHistoryPicker(target){
+  historyInsertTarget = target;
+  renderHistoryPickerList();
+  historyPickerModal.hidden = false;
+}
+function closeHistoryPicker(){ historyPickerModal.hidden = true; }
+
+async function renderHistoryPickerList(){
+  runHistory = await db_api.runGetAll();
+  const listEl = document.getElementById("historyPickerList");
+  listEl.innerHTML = "";
+  let count = 0;
+  for (const run of runHistory){
+    for (const stage of (run.stages || [])){
+      if (stage.output == null) continue;
+      if (count >= 40) break;
+      count++;
+      const row = el("div", { class: "lib-row" });
+      const date = new Date(run.startedAt).toLocaleString();
+      const snippet = stage.output.slice(0, 60).replace(/\n/g, " ");
+      const btn = el("button", { class: "name", onclick: () => insertHistoryRef(run.chainName, stage.name) });
+      btn.innerHTML = `<span style="font-weight:700;">${escapeHtml(run.chainName)} → ${escapeHtml(stage.name)}</span><br>` +
+        `<span class="mono" style="font-size:11px;color:var(--dim);">${escapeHtml(date)} · ${escapeHtml(snippet)}${stage.output.length > 60 ? "…" : ""}</span>`;
+      row.appendChild(btn);
+      listEl.appendChild(row);
+    }
+  }
+  if (count === 0){
+    listEl.appendChild(el("p", { style: "font-size:12.5px;color:var(--muted);", text: "No runs logged yet — run a chain first, then its outputs will show up here." }));
+  }
+}
+
+function insertHistoryRef(chainName, stageName){
+  const ref = `{{history:${chainName}:${stageName}}}`;
+  if (historyInsertTarget && historyInsertTarget.type === "seed"){
+    chain.seed = chain.seed ? chain.seed + " " + ref : ref;
+    persistDraft(); render();
+  } else if (historyInsertTarget && historyInsertTarget.type === "node"){
+    const node = chain.nodes.find(n => n.id === historyInsertTarget.nodeId);
+    if (node){ node.prompt = node.prompt ? node.prompt + " " + ref : ref; persistDraft(); render(); }
+  }
+  closeHistoryPicker();
+}
+
+document.getElementById("seedHistoryBtn").addEventListener("click", () => openHistoryPicker({ type: "seed" }));
+document.getElementById("closeHistoryPicker").addEventListener("click", closeHistoryPicker);
+historyPickerModal.addEventListener("click", e => { if (e.target === historyPickerModal) historyPickerModal.hidden = true; });
+
+document.getElementById("openSettings").addEventListener("click", openSettings);
+document.getElementById("closeSettings").addEventListener("click", closeSettings);
+document.getElementById("saveApiKeyBtn").addEventListener("click", async () => {
+  apiKey = document.getElementById("apiKeyInput").value.trim();
+  await db_api.kvSet("settings", { apiKey });
+  closeSettings();
+});
+document.getElementById("openLibrary").addEventListener("click", openLibrary);
+document.getElementById("closeLibrary").addEventListener("click", closeLibrary);
+[settingsModal, libraryModal].forEach(m => m.addEventListener("click", e => { if (e.target === m) m.hidden = true; }));
+
+document.getElementById("runChainBtn").addEventListener("click", runChain);
+document.getElementById("saveChainBtn").addEventListener("click", saveChain);
+document.getElementById("newChainBtn").addEventListener("click", startNewChain);
+chainNameEl.addEventListener("change", e => { chain.name = e.target.value; persistDraft(); });
+chainSeedEl.addEventListener("change", e => { chain.seed = e.target.value; persistDraft(); });
+
+// ---------- export / import / clear ----------
+document.getElementById("exportBtn").addEventListener("click", async () => {
+  const data = await db_api.exportAll();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `patchbay-backup-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+});
+document.getElementById("importBtn").addEventListener("click", () => document.getElementById("importFile").click());
+document.getElementById("importFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try{
+    const text = await file.text();
+    const data = JSON.parse(text);
+    await db_api.importAll(data);
+    if (data.settings && data.settings.apiKey) apiKey = data.settings.apiKey;
+    savedChains = await db_api.chainGetAll();
+    runHistory = await db_api.runGetAll();
+    renderChainsPane(); renderHistoryPane(); await renderStorageMeta();
+    alert("Import complete.");
+  }catch(err){
+    alert("Couldn't import that file: " + err.message);
+  }
+  e.target.value = "";
+});
+document.getElementById("clearAllBtn").addEventListener("click", async () => {
+  if (!confirm("Delete every saved chain, run log, and your stored API key from this device? This can't be undone.")) return;
+  await db_api.clearEverything();
+  apiKey = ""; savedChains = []; runHistory = [];
+  chain = emptyChain(); results = {};
+  await persistDraft(); render();
+  renderChainsPane(); renderHistoryPane(); await renderStorageMeta();
+});
+
+// model datalist
+const datalist = el("datalist", { id: "model-options" });
+COMMON_MODELS.forEach(m => datalist.appendChild(el("option", { value: m })));
+document.body.appendChild(datalist);
+
+// ---------- boot ----------
+(async function boot(){
+  await migrateFromLocalStorage();
+  const settings = await db_api.kvGet("settings");
+  apiKey = (settings && settings.apiKey) || "";
+  const draft = await db_api.kvGet("draft");
+  chain = draft || emptyChain();
+  savedChains = await db_api.chainGetAll();
+  runHistory = await db_api.runGetAll();
+  render();
+})();
+
+// ---------- PWA install + service worker ----------
+if ("serviceWorker" in navigator){
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
